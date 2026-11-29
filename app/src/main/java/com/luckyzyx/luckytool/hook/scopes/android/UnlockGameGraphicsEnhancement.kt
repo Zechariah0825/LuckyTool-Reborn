@@ -2,6 +2,7 @@ package com.luckyzyx.luckytool.hook.scopes.android
 
 import android.content.Context
 import android.content.pm.ApplicationInfo
+import android.content.pm.PackageManager
 import android.os.Binder
 import android.os.Build
 import android.os.UserHandle
@@ -12,12 +13,16 @@ import com.highcapable.yukihookapi.extension.kavaref.hook
 import com.highcapable.yukihookapi.extension.kavaref.toClassOrNull
 import com.highcapable.yukihookapi.hook.entity.YukiBaseHooker
 import com.highcapable.yukihookapi.hook.log.YLog
+import com.luckyzyx.luckytool.BuildConfig
 import com.luckyzyx.luckytool.hook.scopes.games.GameGraphicsFeature
 import com.luckyzyx.luckytool.hook.scopes.games.GameGraphicsWhitelistConfig
 import com.luckyzyx.luckytool.hook.scopes.games.GameGraphicsWhitelistPolicy
 import com.luckyzyx.luckytool.utils.ModulePrefs
+import org.json.JSONArray
+import org.json.JSONObject
 import org.lsposed.lsparanoid.Obfuscate
 import java.lang.reflect.Method
+import java.util.Base64
 import java.util.concurrent.ConcurrentHashMap
 
 /**
@@ -28,11 +33,19 @@ import java.util.concurrent.ConcurrentHashMap
  *    - `getBaseCapability(pkg, api)` -> injects/strips OFRC_1_0 (16) and OSR_1_0 (64) for both
  *      `"gles"` and `"vulkan"` (automatically covering `getGamingFunctionCapability`,
  *      `getGameListCapability`, `getColorXFeatures`, and `getColorxVulkanFeatures`).
- *    - `isPkgEnable(rusName, pkg)` -> unlocks common ColorX/MEMC RUS files for enabled packages.
+ *    - `isPkgEnable(rusName, pkg)` -> unlocks common ColorX/MEMC/OSR2D RUS files (and wildcard
+ *      per-game MEMC RUS files for non-INI games) for enabled packages.
  * 2. `com.android.server.app.features.GameColorx`:
- *    - `getColorxLayerPath(procName)` -> resolves `Colorx.apk` native lib path for enabled games
- *      (including `:process` subprocesses) without mutating `mColorxWhiteList`, and suppresses
- *      loading when both FI and SR are explicitly excluded with no other stock ColorX features.
+ *    - `getColorxLayerPath(procName)` -> keeps stock `Colorx.apk!/lib/<abi>` for the 100
+ *      INI-native stock sections ([STOCK_COLORX_INI_PACKAGES]), routes non-INI whitelisted games
+ *      to LuckyTool-Reborn's arm64-v8a shim `libcolorx-loader.so` (`<sourceDir>!/lib/<abi>`,
+ *      preserving stock `setColorxVersion` and falling back to stock `Colorx.apk` if unavailable),
+ *      and suppresses loading when both FI and SR are explicitly excluded with no other stock
+ *      ColorX features.
+ *    - `getRusFile(pkgName, rusName, rusInnerVersion)` -> returns reversed-Base64 wildcard MEMC
+ *      RUS JSON (`version: "99.9.9"`, `thread_name: ".*"`, `use_regex_match: true`,
+ *      `enable_memc_all_scene: true`, empty `scenes.white_list`) for non-INI whitelisted games
+ *      while leaving INI-native games on stock RUS configs.
  *    - `isVerySafe(pkg)` -> returns `false` (SAFE; inverted semantics) for enabled games so root
  *      detection does not zero out ColorX features.
  *    - `isColorXSupport(pkg)` -> bypasses cloud `"colorx_off"` kill-switch for enabled games.
@@ -53,6 +66,8 @@ object UnlockGameGraphicsEnhancement : YukiBaseHooker() {
         "com.android.server.app.GameManagerRUSHelper"
     private const val CLASS_GAME_MANAGER_SERVICE_EXT =
         "com.android.server.app.GameManagerServiceExtImpl"
+    private const val CLASS_GAME_MANAGER_UTILS =
+        "com.android.server.app.util.GameManagerUtils"
     private const val CLASS_ACTIVITY_THREAD =
         "android.app.ActivityThread"
 
@@ -78,9 +93,139 @@ object UnlockGameGraphicsEnhancement : YukiBaseHooker() {
     private const val DEFAULT_COLORX_PACKAGE = "com.oplus.colorx"
     private const val MAX_CATEGORY_CACHE_SIZE = 512
 
+    internal const val RUS_PREFIX_COOLEX_GAMEDATA = "sys_coolex_gamedata_"
+    internal const val RUS_SUFFIX_MEMC = "_memc"
+    internal const val RUS_SUFFIX_VULKAN_MEMC = "_vulkan_memc"
+    internal const val RUS_COMMON_MEMC = "sys_coolex_gamedata_common_memc"
+    internal const val RUS_COMMON_VULKAN_MEMC = "sys_coolex_gamedata_common_vulkan_memc"
+    internal const val RUS_COMMON_OSR2D = "sys_coolex_gamedata_common_osr2d"
+    internal const val RUS_COMMON_COLORX_CONFIG = "sys_coolex_gamedata_colorx_common_config"
+
+    internal const val WILDCARD_RUS_VERSION = "99.9.9"
+    // Matches GameColorxRusConfig.parserInnerVersion("99.9.9"): ((99 * 1000) + 9) * 1000 + 9.
+    internal const val WILDCARD_RUS_INNER_VERSION = 99_009_009L
+
     internal val COMMON_COLORX_RUS_FILES: Set<String> = setOf(
-        "sys_coolex_gamedata_common_memc",
-        "sys_coolex_gamedata_colorx_common_config",
+        RUS_COMMON_MEMC,
+        RUS_COMMON_VULKAN_MEMC,
+        RUS_COMMON_OSR2D,
+        RUS_COMMON_COLORX_CONFIG,
+    )
+
+    internal enum class ColorxLoaderTarget {
+        NONE,
+        STOCK,
+        SHIM,
+    }
+
+    /**
+     * Exact normalized package names for all 100 stock INI sections embedded in
+     * `Colorx.apk!/lib/arm64-v8a/libcolorx-loader.so` (`.rodata` `0x3d79..0x5543`, 6090 bytes;
+     * `com.mobile.legends` and `com.mobile.legends:UnityKillsMe` collapse to 99 unique packages).
+     *
+     * INI-native packages ALWAYS route to stock `Colorx.apk!/lib/<abi>` so native 3D/2D ColorX
+     * profiles suffer zero regression; non-INI whitelisted packages route to our shim loader.
+     */
+    internal val STOCK_COLORX_INI_PACKAGES: Set<String> = sortedSetOf(
+        "com.HDRTunning.HDRReader",
+        "com.HoYoverse.hkrpgoversea",
+        "com.activision.callofduty.shooter",
+        "com.aligames.kuang.kybc",
+        "com.aligames.kuang.kybc.nearme.gamecenter",
+        "com.android.VulkanAPItest",
+        "com.android.glesfunctiontest",
+        "com.dfjz.moba",
+        "com.dfjz.moba.nearme.gamecenter",
+        "com.dts.freefiremax",
+        "com.dts.freefireth",
+        "com.garena.game.codm",
+        "com.garena.game.kgth",
+        "com.garena.game.kgtw",
+        "com.garena.game.kgvn",
+        "com.google.android.gapid.arm64v8a",
+        "com.google.android.gapid.armeabiv7a",
+        "com.hypergryph.arknights",
+        "com.innopeaktech.gltestapp",
+        "com.kurogame.mingchao",
+        "com.kurogame.wutheringwaves.global",
+        "com.levelinfinite.sgameGlobal",
+        "com.levelinfinite.sgameGlobal.midaspay",
+        "com.miHoYo.GenshinImpact",
+        "com.miHoYo.Nap",
+        "com.miHoYo.Yuanshen",
+        "com.miHoYo.bh3.bilibili",
+        "com.miHoYo.bh3.nearme.gamecenter",
+        "com.miHoYo.enterprise.NGHSoD",
+        "com.miHoYo.hkrpg",
+        "com.miHoYo.hkrpg.bilibili",
+        "com.miHoYo.hkrpgcb",
+        "com.miHoYo.ys.bilibili",
+        "com.miHoYo.ys.mi",
+        "com.miHoYo.yuanshencb",
+        "com.mobile.legends",
+        "com.netease.aceracer",
+        "com.netease.aceracer.nearme.gamecenter",
+        "com.netease.dwrg",
+        "com.netease.dwrg.nearme.gamecenter",
+        "com.netease.l22",
+        "com.netease.l22.nearme.gamecenter",
+        "com.netease.mrzh",
+        "com.netease.mrzh.nearme.gamecenter",
+        "com.netease.nshm",
+        "com.netease.nshm.nearme.gamecenter",
+        "com.netease.onmyoji.nearme.gamecenter",
+        "com.netease.party",
+        "com.netease.party.nearme.gamecenter",
+        "com.netease.race",
+        "com.netease.race.nearme.gamecenter",
+        "com.netease.sdsbq",
+        "com.netease.sdsbq.nearme.gamecenter",
+        "com.netease.sky",
+        "com.netease.sky.nearme.gamecenter",
+        "com.netease.yhtj",
+        "com.netease.yhtj.nearme.gamecenter",
+        "com.netease.yyslscn",
+        "com.ngame.allstar.eu",
+        "com.op.colorx_sdk_demo",
+        "com.op.sdkdemo.UE",
+        "com.oplus.jedi.replay",
+        "com.p5x.nearme.gamecenter",
+        "com.papegames.infinitynikki",
+        "com.papegames.lysk.cn",
+        "com.papegames.lysk.cn.nearme.gamecenter",
+        "com.pubg.imobile",
+        "com.pubg.krmobile",
+        "com.pwrd.persona5x.laohu",
+        "com.rekoo.pubgm",
+        "com.riotgames.league.wildrift",
+        "com.riotgames.league.wildrifttw",
+        "com.riotgames.league.wildriftvn",
+        "com.tencent.KiHan",
+        "com.tencent.ig",
+        "com.tencent.jkchess",
+        "com.tencent.letsgo",
+        "com.tencent.lolm",
+        "com.tencent.mf.uam",
+        "com.tencent.nfsonline",
+        "com.tencent.ngr",
+        "com.tencent.tmgp.WePop",
+        "com.tencent.tmgp.cf",
+        "com.tencent.tmgp.cod",
+        "com.tencent.tmgp.codev",
+        "com.tencent.tmgp.dfm",
+        "com.tencent.tmgp.dnf",
+        "com.tencent.tmgp.gnyx",
+        "com.tencent.tmgp.projectg",
+        "com.tencent.tmgp.pubgmhd",
+        "com.tencent.tmgp.sgame",
+        "com.tencent.tmgp.sgamece",
+        "com.tencent.tmgp.speedmobile",
+        "com.tencent.tmgp.supercell.brawlstars",
+        "com.vng.pubgmobile",
+        "com.zulong.yslzm",
+        "com.zulong.yslzm.nearme.gamecenter",
+        "nn4.nearme.gamecenter",
+        "org.renderdoc.renderdoccmd.arm64",
     )
 
     @Volatile
@@ -236,18 +381,53 @@ object UnlockGameGraphicsEnhancement : YukiBaseHooker() {
                     val stockCap = readRawStockCombinedCapability(procName)
                     val stockFi = (stockCap and CAP_MASK_OFRC) != 0
                     val stockSr = (stockCap and CAP_MASK_OSR) != 0
-                    val wantAny = GameGraphicsWhitelistPolicy.isAnyFeatureEnabled(
-                        packageName = basePkg,
-                        stockFiEnabled = stockFi,
-                        stockSrEnabled = stockSr,
+
+                    val resolvedPath = when (
+                        selectColorxLoaderTarget(
+                            packageName = basePkg,
+                            existingPath = existingPath,
+                            stockFiEnabled = stockFi,
+                            stockSrEnabled = stockSr,
+                            config = cfg,
+                            eligibleInAllGames = eligible,
+                        )
+                    ) {
+                        ColorxLoaderTarget.NONE -> null
+                        ColorxLoaderTarget.STOCK -> resolveColorxLayerPath(gameColorx, ctx)
+                        ColorxLoaderTarget.SHIM -> resolveShimLayerPath(gameColorx, ctx)
+                    }
+                    if (!resolvedPath.isNullOrEmpty()) {
+                        result = resolvedPath
+                    }
+                }
+            }
+
+            resolver.firstMethodOrNull {
+                name = "getRusFile"
+                parameters(String::class, String::class, Long::class)
+            }?.hook {
+                before {
+                    val cfg = config
+                    if (!cfg.isEnabled) return@before
+                    val pkgName = arg(0).get<String>() ?: return@before
+                    val rusName = arg(1).get<String>() ?: return@before
+                    val innerVer = arg(2).get<Long>() ?: return@before
+                    val basePkg = GameGraphicsWhitelistPolicy.normalizePackageName(pkgName)
+                    if (basePkg.isEmpty() || isStockColorxIniPackage(basePkg)) return@before
+
+                    val ctx = extractContextField(instanceOrNull<Any>(), "mContext")
+                    if (!isCallerAuthorizedForRusPackage(ctx, basePkg)) return@before
+
+                    val eligible = isEligibleForAllGamesInSystemServer(basePkg, cfg, ctx)
+                    val payload = resolveWildcardRusFileContent(
+                        pkgName = basePkg,
+                        rusName = rusName,
+                        innerVer = innerVer,
                         config = cfg,
                         eligibleInAllGames = eligible,
                     )
-                    if (!wantAny) return@after
-
-                    val resolvedPath = resolveColorxLayerPath(gameColorx, ctx)
-                    if (!resolvedPath.isNullOrEmpty()) {
-                        result = resolvedPath
+                    if (!payload.isNullOrEmpty()) {
+                        result = payload
                     }
                 }
             }
@@ -530,29 +710,95 @@ object UnlockGameGraphicsEnhancement : YukiBaseHooker() {
         val pm = ctx.packageManager ?: return null
         val colorxPkg = readColorxPackageName()
         // Read calling user BEFORE clearing Binder identity so multi-user / work profiles resolve properly.
-        val userId = runCatching {
-            UserHandle::class.java.resolve().firstMethodOrNull {
-                name = "getCallingUserId"
-                emptyParameters()
-            }?.invoke<Int>()
-        }.getOrNull() ?: 0
-
-        val token = Binder.clearCallingIdentity()
-        val colorxInfo = try {
-            runCatching {
-                pm.asResolver().firstMethodOrNull {
-                    name = "getApplicationInfoAsUser"
-                    parameters(String::class, Int::class, Int::class)
-                    superclass()
-                }?.invoke<ApplicationInfo>(colorxPkg, 0, userId)
-            }.getOrNull() ?: runCatching { pm.getApplicationInfo(colorxPkg, 0) }.getOrNull()
-        } finally {
-            Binder.restoreCallingIdentity(token)
-        } ?: return null
+        val userId = readCallingUserId()
+        val colorxInfo = resolveApplicationInfo(
+            pm = pm,
+            packageName = colorxPkg,
+            userId = userId,
+            fallbackToOwnerUser = false,
+        ) ?: return null
 
         val sourceDir = colorxInfo.sourceDir
         if (sourceDir.isNullOrBlank()) return null
 
+        updateColorxVersion(gameColorx, colorxInfo)
+        val abi = chooseAbiForPackage(gameColorx, colorxInfo)
+        return "$sourceDir!/lib/$abi"
+    }
+
+    private fun resolveShimLayerPath(gameColorx: Any, contextHint: Context?): String? {
+        val ctx = contextHint ?: resolveSystemContext() ?: return null
+        val pm = ctx.packageManager ?: return null
+        val colorxPkg = readColorxPackageName()
+        // Read calling user BEFORE clearing Binder identity so multi-user / work profiles resolve properly.
+        val userId = readCallingUserId()
+
+        val colorxInfo = resolveApplicationInfo(
+            pm = pm,
+            packageName = colorxPkg,
+            userId = userId,
+            fallbackToOwnerUser = false,
+        )
+        if (colorxInfo != null) {
+            // Keep GameColorx.mColorxPkgVersionCode synchronized with stock Colorx.apk for libcolorx.so.
+            updateColorxVersion(gameColorx, colorxInfo)
+        }
+
+        val shimInfo = resolveApplicationInfo(
+            pm = pm,
+            packageName = BuildConfig.APPLICATION_ID,
+            userId = userId,
+            fallbackToOwnerUser = true,
+        )
+        val shimSourceDir = shimInfo?.sourceDir
+        if (!shimSourceDir.isNullOrBlank()) {
+            val shimAbi = chooseAbiForPackage(gameColorx, shimInfo)
+            return "$shimSourceDir!/lib/$shimAbi"
+        }
+
+        // Fallback to stock Colorx.apk if LuckyTool-Reborn's APK metadata cannot be resolved.
+        val stockSourceDir = colorxInfo?.sourceDir
+        if (stockSourceDir.isNullOrBlank()) return null
+        val stockAbi = chooseAbiForPackage(gameColorx, colorxInfo)
+        return "$stockSourceDir!/lib/$stockAbi"
+    }
+
+    private fun readCallingUserId(): Int = runCatching {
+        UserHandle::class.java.resolve().firstMethodOrNull {
+            name = "getCallingUserId"
+            emptyParameters()
+        }?.invoke<Int>()
+    }.getOrNull() ?: 0
+
+    private fun resolveApplicationInfo(
+        pm: PackageManager,
+        packageName: String,
+        userId: Int,
+        fallbackToOwnerUser: Boolean,
+    ): ApplicationInfo? {
+        val token = Binder.clearCallingIdentity()
+        return try {
+            val asUserMethod = runCatching {
+                pm.asResolver().firstMethodOrNull {
+                    name = "getApplicationInfoAsUser"
+                    parameters(String::class, Int::class, Int::class)
+                    superclass()
+                }
+            }.getOrNull()
+
+            runCatching { asUserMethod?.invoke<ApplicationInfo>(packageName, 0, userId) }.getOrNull()
+                ?: if (fallbackToOwnerUser && userId != 0) {
+                    runCatching { asUserMethod?.invoke<ApplicationInfo>(packageName, 0, 0) }.getOrNull()
+                } else {
+                    null
+                }
+                ?: runCatching { pm.getApplicationInfo(packageName, 0) }.getOrNull()
+        } finally {
+            Binder.restoreCallingIdentity(token)
+        }
+    }
+
+    private fun updateColorxVersion(gameColorx: Any, colorxInfo: ApplicationInfo) {
         runCatching {
             val versionCode = colorxInfo.asResolver()
                 .firstFieldOrNull {
@@ -567,17 +813,44 @@ object UnlockGameGraphicsEnhancement : YukiBaseHooker() {
                 }?.invoke(versionCode)
             }
         }
+    }
 
-        val abi = runCatching {
+    private fun chooseAbiForPackage(gameColorx: Any, appInfo: ApplicationInfo): String =
+        runCatching {
             gameColorx.javaClass.resolve().firstMethodOrNull {
                 name = "chooseAbi"
                 parameters(ApplicationInfo::class)
-            }?.invoke<String>(colorxInfo)
+            }?.invoke<String>(appInfo)
         }.getOrNull()?.takeIf { it.isNotBlank() }
             ?: Build.SUPPORTED_64_BIT_ABIS.firstOrNull()
             ?: "arm64-v8a"
 
-        return "$sourceDir!/lib/$abi"
+    /**
+     * Preserves stock `GameColorx.getRusFile` caller-UID validation while allowing `:process`
+     * subprocesses of the same package (whose normalized base package matches the Binder caller).
+     */
+    private fun isCallerAuthorizedForRusPackage(contextHint: Context?, basePkg: String): Boolean {
+        val ctx = contextHint ?: resolveSystemContext() ?: return false
+        val callingUid = Binder.getCallingUid()
+        // Call GameManagerUtils.getCallingPkgName BEFORE clearing Binder identity so it sees the caller UID.
+        val fromUtils = runCatching {
+            CLASS_GAME_MANAGER_UTILS.toClassOrNull(hostClassLoader)
+                ?.resolve()
+                ?.firstMethodOrNull {
+                    name = "getCallingPkgName"
+                    parameters(Context::class)
+                }?.invoke<String>(ctx)
+        }.getOrNull()
+        if (!fromUtils.isNullOrEmpty() && fromUtils == basePkg) {
+            return true
+        }
+        val token = Binder.clearCallingIdentity()
+        return try {
+            val pkgs = runCatching { ctx.packageManager?.getPackagesForUid(callingUid) }.getOrNull()
+            pkgs != null && basePkg in pkgs
+        } finally {
+            Binder.restoreCallingIdentity(token)
+        }
     }
 
     private fun readColorxPackageName(): String {
@@ -720,6 +993,54 @@ object UnlockGameGraphicsEnhancement : YukiBaseHooker() {
         return cap
     }
 
+    internal fun isStockColorxIniPackage(packageName: String?): Boolean {
+        val basePkg = GameGraphicsWhitelistPolicy.normalizePackageName(packageName)
+        return basePkg.isNotEmpty() && basePkg in STOCK_COLORX_INI_PACKAGES
+    }
+
+    internal fun selectColorxLoaderTarget(
+        packageName: String?,
+        existingPath: String?,
+        stockFiEnabled: Boolean,
+        stockSrEnabled: Boolean,
+        config: GameGraphicsWhitelistConfig,
+        eligibleInAllGames: Boolean,
+    ): ColorxLoaderTarget {
+        if (!config.isEnabled || !existingPath.isNullOrEmpty()) return ColorxLoaderTarget.NONE
+        val basePkg = GameGraphicsWhitelistPolicy.normalizePackageName(packageName)
+        if (basePkg.isEmpty()) return ColorxLoaderTarget.NONE
+        val wantAny = GameGraphicsWhitelistPolicy.isAnyFeatureEnabled(
+            packageName = basePkg,
+            stockFiEnabled = stockFiEnabled,
+            stockSrEnabled = stockSrEnabled,
+            config = config,
+            eligibleInAllGames = eligibleInAllGames,
+        )
+        if (!wantAny) return ColorxLoaderTarget.NONE
+        return if (isStockColorxIniPackage(basePkg)) {
+            ColorxLoaderTarget.STOCK
+        } else {
+            ColorxLoaderTarget.SHIM
+        }
+    }
+
+    internal fun isWildcardMemcRusFile(rusName: String?): Boolean {
+        if (rusName.isNullOrEmpty()) return false
+        if (rusName == RUS_COMMON_MEMC || rusName == RUS_COMMON_VULKAN_MEMC) return true
+        if (!rusName.startsWith(RUS_PREFIX_COOLEX_GAMEDATA)) return false
+        val tail = rusName.removePrefix(RUS_PREFIX_COOLEX_GAMEDATA)
+        val gameKey = when {
+            tail.endsWith(RUS_SUFFIX_VULKAN_MEMC) -> tail.removeSuffix(RUS_SUFFIX_VULKAN_MEMC)
+            tail.endsWith(RUS_SUFFIX_MEMC) -> {
+                val candidate = tail.removeSuffix(RUS_SUFFIX_MEMC)
+                if (candidate == "vulkan") return false
+                candidate
+            }
+            else -> return false
+        }
+        return gameKey.isNotEmpty() && !gameKey.startsWith("_") && !gameKey.endsWith("_")
+    }
+
     internal fun shouldUnlockCommonRusFile(
         rusName: String?,
         packageName: String?,
@@ -728,7 +1049,9 @@ object UnlockGameGraphicsEnhancement : YukiBaseHooker() {
         eligibleInAllGames: Boolean,
     ): Boolean {
         if (!config.isEnabled || stockEnabled) return stockEnabled
-        if (rusName !in COMMON_COLORX_RUS_FILES) return false
+        val isAllowedRus = rusName in COMMON_COLORX_RUS_FILES ||
+            (isWildcardMemcRusFile(rusName) && !isStockColorxIniPackage(packageName))
+        if (!isAllowedRus) return false
         return GameGraphicsWhitelistPolicy.isAnyFeatureEnabled(
             packageName = packageName,
             stockFiEnabled = false,
@@ -736,6 +1059,134 @@ object UnlockGameGraphicsEnhancement : YukiBaseHooker() {
             config = config,
             eligibleInAllGames = eligibleInAllGames,
         )
+    }
+
+    /**
+     * Builds the plain wildcard MEMC RUS JSON consumed by `libcolorx.so`'s `JsonParserBase`.
+     *
+     * Because `JsonParserBase::initialize` replaces the entire embedded JSON object whenever the
+     * RUS `"version"` is strictly greater than the embedded version, `common_memc` and
+     * `common_vulkan_memc` preserve all stock base defaults from `libcolorx.so` alongside the
+     * wildcard `thread_name`, `use_regex_match`, `enable_memc_all_scene`, and empty `scenes`
+     * whitelist/blacklist.
+     */
+    internal fun buildWildcardMemcRusJson(rusName: String?): String? {
+        val key = rusName?.takeIf { isWildcardMemcRusFile(it) } ?: return null
+        val scenes = JSONObject().apply {
+            put("type", "label_exact")
+            put("white_list", JSONArray())
+            put("black_list", JSONArray())
+        }
+        val defaultObj = when (key) {
+            RUS_COMMON_MEMC -> JSONObject().apply {
+                put("use_regex_match", true)
+                put("enable", true)
+                put("fbo_format", "0x8051")
+                put("render", "Memc2D")
+                put("algo", "ofme")
+                put("loop_cnt", 1)
+                put("run", true)
+                put("hint_type", 1)
+                put("spread", 3.0)
+                put("lod", 4.0)
+                put("threshold", 0.01)
+                put("kernel", 13)
+                put("stride", 1)
+                put("ngrid", 20)
+                put("factor_inter_single", 0.5)
+                put("factor_inter_double1", 0.33)
+                put("factor_inter_double2", 0.66)
+                put("factor_extra_single", 1.5)
+                put("factor_extra_double1", 1.33)
+                put("factor_extra_double2", 1.66)
+                put("low_gamerate_threshold", 20)
+                put("surface_change_threshold", 4)
+                put("surface_rotation_threshold", 15)
+                put("is_inter", true)
+                put("disable_timestamp", false)
+                put("record_disable", false)
+                put("viper_threshold", 0.08)
+                put("viper_smart_disable", false)
+                put("ai_ui_detection", false)
+                put("replace_by_gameeco", true)
+                put("hardcode_crosshair_detection", false)
+                put("thread_name", ".*")
+                put("enable_memc_all_scene", true)
+                put("scenes", scenes)
+            }
+            RUS_COMMON_VULKAN_MEMC -> JSONObject().apply {
+                put("algo", "Ofrc2D")
+                put("disable_timestamp", false)
+                put("enable", true)
+                put("factor_inter_single", 0.5)
+                put("is_inter", true)
+                put("loop_cnt", 1)
+                put("spread", 2.0)
+                put("lod", 3.0)
+                put("threshold", 0.01)
+                put("kernel", 13)
+                put("stride", 1)
+                put("ngrid", 20)
+                put("low_gamerate_threshold", 20)
+                put("run", true)
+                put("surface_change_threshold", 4)
+                put("surface_rotation_threshold", 15)
+                put("use_regex_match", true)
+                put("viper_threshold", 0.08)
+                put("viper_smart_disable", false)
+                put("ai_ui_detection", false)
+                put("replace_by_gameeco", true)
+                put("hardcode_crosshair_detection", false)
+                put("thread_name", ".*")
+                put("enable_memc_all_scene", true)
+                put("enable_vertex_count_judge", false)
+                put("scenes", scenes)
+            }
+            else -> JSONObject().apply {
+                put("thread_name", ".*")
+                put("use_regex_match", true)
+                put("enable_memc_all_scene", true)
+                if (key.endsWith(RUS_SUFFIX_VULKAN_MEMC)) {
+                    put("enable_vertex_count_judge", false)
+                }
+                put("scenes", scenes)
+            }
+        }
+        return JSONObject().apply {
+            put("version", WILDCARD_RUS_VERSION)
+            put("default", defaultObj)
+        }.toString()
+    }
+
+    /**
+     * Encodes plain UTF-8 RUS JSON using ColorX's exact wire format verified from both
+     * `GameColorxRusConfig.parser` (`oplus-services.jar`) and `JsonParserBase::decryptData`
+     * (`libcolorx.so` `0x884f10`): standard Base64 followed by full string reversal.
+     */
+    internal fun encodeColorxRusPayload(rawJson: String): String =
+        Base64.getEncoder().encodeToString(rawJson.toByteArray(Charsets.UTF_8)).reversed()
+
+    internal fun resolveWildcardRusFileContent(
+        pkgName: String?,
+        rusName: String?,
+        innerVer: Long,
+        config: GameGraphicsWhitelistConfig,
+        eligibleInAllGames: Boolean,
+    ): String? {
+        if (!config.isEnabled) return null
+        val basePkg = GameGraphicsWhitelistPolicy.normalizePackageName(pkgName)
+        if (basePkg.isEmpty() || isStockColorxIniPackage(basePkg)) return null
+        if (innerVer >= WILDCARD_RUS_INNER_VERSION) return null
+        val enabled = GameGraphicsWhitelistPolicy.isAnyFeatureEnabled(
+            packageName = basePkg,
+            stockFiEnabled = false,
+            stockSrEnabled = false,
+            config = config,
+            eligibleInAllGames = eligibleInAllGames,
+        )
+        if (!enabled) return null
+        val rawJson = buildWildcardMemcRusJson(rusName) ?: return null
+        return encodeColorxRusPayload(rawJson)
     }
 
     internal fun shouldSuppressLayerPathForExclusion(

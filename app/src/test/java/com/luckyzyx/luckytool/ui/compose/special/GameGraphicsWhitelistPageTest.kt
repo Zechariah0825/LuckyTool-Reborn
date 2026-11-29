@@ -361,6 +361,73 @@ class GameGraphicsWhitelistPageTest {
     }
 
     @Test
+    fun `resolveRowStatusBadges avoids redundant Game and contradictory User+Excluded tags`() {
+        val untouchedGame = sampleRow(
+            pkg = "com.miHoYo.GenshinImpact",
+            isInstalled = true,
+            isGame = true,
+        )
+        assertEquals(emptyList<GameGraphicsBadgeKind>(), resolveRowStatusBadges(untouchedGame, isAllGamesMode = false, gamesOnly = true))
+        assertEquals(listOf(GameGraphicsBadgeKind.GAME), resolveRowStatusBadges(untouchedGame, isAllGamesMode = false, gamesOnly = false))
+
+        val mixedNonBuiltIn = sampleRow(
+            pkg = "com.miHoYo.GenshinImpact",
+            isInstalled = true,
+            isGame = true,
+            fiEffective = true,
+            srEffective = false,
+            fiOrigin = GameGraphicsPackageOrigin.USER_ADDED,
+            srOrigin = GameGraphicsPackageOrigin.USER_EXCLUDED,
+        )
+        val customMixed = resolveRowStatusBadges(mixedNonBuiltIn, isAllGamesMode = false, gamesOnly = true)
+        assertFalse(
+            "Custom mode must not show User and Excluded simultaneously",
+            GameGraphicsBadgeKind.USER_ADDED in customMixed && GameGraphicsBadgeKind.EXCLUDED in customMixed,
+        )
+        assertEquals(listOf(GameGraphicsBadgeKind.USER_ADDED), customMixed)
+
+        val allGamesMixed = resolveRowStatusBadges(mixedNonBuiltIn, isAllGamesMode = true, gamesOnly = true)
+        assertFalse(
+            "All-games mode must not show User and Excluded simultaneously",
+            GameGraphicsBadgeKind.USER_ADDED in allGamesMixed && GameGraphicsBadgeKind.EXCLUDED in allGamesMixed,
+        )
+        assertEquals(listOf(GameGraphicsBadgeKind.EXCLUDED), allGamesMixed)
+
+        val excludedBuiltIn = sampleRow(
+            pkg = "com.tencent.ig",
+            isInstalled = false,
+            isGame = false,
+            fiEffective = false,
+            srEffective = true,
+            fiOrigin = GameGraphicsPackageOrigin.BUILT_IN_EXCLUDED,
+            srOrigin = GameGraphicsPackageOrigin.BUILT_IN_ACTIVE,
+        )
+        assertEquals(
+            listOf(
+                GameGraphicsBadgeKind.BUILT_IN,
+                GameGraphicsBadgeKind.EXCLUDED,
+                GameGraphicsBadgeKind.UNINSTALLED,
+            ),
+            resolveRowStatusBadges(excludedBuiltIn, isAllGamesMode = false, gamesOnly = true),
+        )
+
+        val manualSystemOverride = sampleRow(
+            pkg = "com.android.settings",
+            isInstalled = true,
+            isGame = false,
+            isSystem = true,
+            fiEffective = true,
+            srEffective = true,
+            fiOrigin = GameGraphicsPackageOrigin.USER_ADDED,
+            srOrigin = GameGraphicsPackageOrigin.USER_ADDED,
+        )
+        assertEquals(
+            listOf(GameGraphicsBadgeKind.USER_ADDED),
+            resolveRowStatusBadges(manualSystemOverride, isAllGamesMode = true, gamesOnly = false),
+        )
+    }
+
+    @Test
     fun `mode array entries and core localized strings are non-empty`() {
         val entries = context.resources.getStringArray(R.array.game_graphics_mode_entries)
         assertEquals(3, entries.size)
@@ -369,7 +436,13 @@ class GameGraphicsWhitelistPageTest {
         assertTrue(context.getString(R.string.game_graphics_search_hint).isNotBlank())
         assertTrue(context.getString(R.string.game_graphics_chip_fi).isNotBlank())
         assertTrue(context.getString(R.string.game_graphics_chip_sr).isNotBlank())
-        assertTrue(context.getString(R.string.game_graphics_info_summary).isNotBlank())
+        assertTrue(context.getString(R.string.game_graphics_show_all_apps).isNotBlank())
+        val infoSummary = context.getString(R.string.game_graphics_info_summary)
+        assertTrue(infoSummary.isNotBlank())
+        assertFalse(
+            "info_summary must reflect native ColorX shim support without stale caveat",
+            infoSummary.contains("requires ColorX engine support", ignoreCase = true),
+        )
     }
 
     private fun sampleRow(

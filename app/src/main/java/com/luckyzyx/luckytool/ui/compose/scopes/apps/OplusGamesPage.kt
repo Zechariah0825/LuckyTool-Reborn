@@ -23,7 +23,6 @@ import com.luckyzyx.luckytool.utils.A14
 import com.luckyzyx.luckytool.utils.AppUtils
 import com.luckyzyx.luckytool.utils.ModulePrefs
 import com.luckyzyx.luckytool.utils.SDK
-import com.luckyzyx.luckytool.utils.arraySummaryLine
 import com.luckyzyx.luckytool.utils.checkPackName
 import com.luckyzyx.luckytool.utils.checkResolveActivity
 import com.luckyzyx.luckytool.utils.getOSVersionCode
@@ -299,10 +298,7 @@ object OplusGamesPage {
                 GameGraphicsWhitelistPolicy.MODE_ALL_GAMES,
             ),
             default = GameGraphicsWhitelistPolicy.MODE_DEFAULT,
-            summary = arraySummaryLine(
-                c.getString(R.string.current_mode) + ": %s",
-                c.getString(R.string.game_graphics_mode_tips),
-            ),
+            summary = c.getString(R.string.game_graphics_mode_tips),
             onChange = { value ->
                 GameGraphicsWhitelistPolicy.notifyPrefsValue(
                     c,
