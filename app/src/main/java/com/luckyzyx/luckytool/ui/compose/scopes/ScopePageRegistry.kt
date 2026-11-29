@@ -28,6 +28,7 @@ import com.luckyzyx.luckytool.ui.compose.components.ScrollTarget
 import com.luckyzyx.luckytool.ui.compose.scopes.apps.OplusAlarmClockPage
 import com.luckyzyx.luckytool.ui.compose.scopes.apps.OplusBatteryPage
 import com.luckyzyx.luckytool.ui.compose.scopes.apps.OplusBeaconLinkPage
+import com.luckyzyx.luckytool.ui.compose.scopes.apps.OplusBluetoothPage
 import com.luckyzyx.luckytool.ui.compose.scopes.apps.OplusBrowserPage
 import com.luckyzyx.luckytool.ui.compose.scopes.apps.OplusCalendarPage
 import com.luckyzyx.luckytool.ui.compose.scopes.apps.OplusCameraPage
@@ -91,6 +92,7 @@ import com.luckyzyx.luckytool.ui.compose.scopes.statusbar.StatusBarNotifyRemoval
 import com.luckyzyx.luckytool.ui.compose.scopes.statusbar.StatusBarTilesPage
 import com.luckyzyx.luckytool.ui.compose.special.AppPermissionPage
 import com.luckyzyx.luckytool.ui.compose.special.BatteryInfoPage
+import com.luckyzyx.luckytool.ui.compose.special.BluetoothLowLatencyPage
 import com.luckyzyx.luckytool.ui.compose.special.DarkModePage
 import com.luckyzyx.luckytool.ui.compose.special.DonatePage
 import com.luckyzyx.luckytool.ui.compose.special.ExtraDimPage
@@ -459,6 +461,7 @@ object ScopePageRegistry {
         "oplus_alarm_clock",
         "oplus_settings",
         "oplus_wireless_settings",
+        "oplus_bluetooth",
         "oplus_tele_service",
         "oplus_mms",
         "oplus_browser",
@@ -515,6 +518,7 @@ object ScopePageRegistry {
         "miscellaneous" to R.string.Miscellaneous,
         // 排序页不是功能树 root，登记标题只为顶栏兜底标题（经 page() 进入时用入口行标题）
         "statusbar_icon_order" to R.string.statusbar_icon_order,
+        "bluetooth_low_latency" to R.string.bluetooth_low_latency_whitelist,
     )
 
     /** DSL page(target=...) 的驼峰 target 串 → pageKey：target 沿用历史 nav 参数名（如 statusBarClock），这里翻成页面注册键（如 statusbar_clock） */
@@ -597,6 +601,8 @@ object ScopePageRegistry {
         "systemQuickEntry" to "quick_entry",
         // 极暗模式页没有历史驼峰 target 名：入口行 target 直接用 pageKey，自映射让跳转与搜索索引都能解析
         "extra_dim" to "extra_dim",
+        "oplus_bluetooth" to "oplus_bluetooth",
+        "bluetooth_low_latency" to "bluetooth_low_latency",
     )
 
     init {
@@ -606,6 +612,7 @@ object ScopePageRegistry {
         register(OplusAlarmClockPage.spec)
         register(OplusBatteryPage.spec)
         register(OplusBeaconLinkPage.spec)
+        register(OplusBluetoothPage.spec)
         register(OplusBrowserPage.spec)
         register(OplusCalendarPage.spec)
         register(OplusCameraPage.spec)
@@ -671,6 +678,7 @@ object ScopePageRegistry {
         // P4 special 批
         register(AppPermissionPage.spec)
         register(BatteryInfoPage.spec)
+        register(BluetoothLowLatencyPage.spec)
         register(DonatePage.spec)
         register(ExtractOTAPage.spec)
         register(ForceFpsPage.spec)

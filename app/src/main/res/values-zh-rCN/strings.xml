@@ -1464,4 +1464,36 @@
     <string name="metis_rule_heytap_http_summary">目标为 com.heytap.browser 且链接是合法 http(s) 的卡片参与重定向</string>
     <string name="metis_rule_browser_card">其他浏览器 http(s) 卡片（实验性）</string>
     <string name="metis_rule_browser_card_summary">目标为其他浏览器且链接是合法 http(s) 的卡片参与重定向。实验性：需要自身应用处理链接的卡片可能受影响</string>
+    <!--蓝牙游戏低延迟白名单（OplusBluetoothPage / BluetoothLowLatencyPage）-->
+    <string name="bluetooth_low_latency_category">游戏低延迟音频</string>
+    <string name="bluetooth_low_latency_mode">低延迟白名单模式</string>
+    <string name="bluetooth_low_latency_mode_custom">自定义白名单</string>
+    <string name="bluetooth_low_latency_mode_all_apps">全部应用</string>
+    <string name="bluetooth_low_latency_mode_tips">修改实时生效，无需重启蓝牙。需配合支持低延迟的耳机，并在游戏助手中开启游戏低延迟。</string>
+    <string name="bluetooth_low_latency_whitelist">蓝牙低延迟白名单</string>
+    <string name="bluetooth_low_latency_summary_counts">自定义 +%1$d / -%2$d</string>
+    <string name="bluetooth_low_latency_summary_all_apps">已对全部应用启用（已排除：%1$d）</string>
+    <string name="bluetooth_low_latency_summary_default_rules">当前使用系统默认列表（点击自定义）</string>
+    <string name="bluetooth_low_latency_info_title">使用说明与热更新</string>
+    <string name="bluetooth_low_latency_info_summary">更改实时同步到蓝牙进程，不影响系统蓝牙 IOT/RUS 云控更新；仅在首次启用作用域后需使用右上角重启蓝牙。</string>
+    <string name="bluetooth_low_latency_search_hint">搜索应用或包名</string>
+    <string name="bluetooth_low_latency_action_reset">重置自定义项</string>
+    <string name="bluetooth_low_latency_all_apps_banner_title">已启用全部应用模式</string>
+    <string name="bluetooth_low_latency_all_apps_banner_summary">默认允许所有应用进入低延迟，关闭下方开关即可将其排除（已排除 %1$d 项）。</string>
+    <string name="bluetooth_low_latency_default_mode_banner_summary">当前模式为默认，切换到「自定义白名单」或「全部应用」后生效。</string>
+    <string name="bluetooth_low_latency_dual_mode_stats">生效 %1$d · 新增 +%2$d · 排除 %3$d</string>
+    <string name="bluetooth_low_latency_filter_games_only">仅显示游戏</string>
+    <string name="bluetooth_low_latency_filter_user_added">自定义添加</string>
+    <string name="bluetooth_low_latency_filter_built_in">系统内置</string>
+    <string name="bluetooth_low_latency_filter_excluded">已排除</string>
+    <string name="bluetooth_low_latency_filter_installed">仅已安装</string>
+    <string name="bluetooth_low_latency_badge_user_added">自定义</string>
+    <string name="bluetooth_low_latency_badge_built_in">内置</string>
+    <string name="bluetooth_low_latency_badge_excluded">已排除</string>
+    <string name="bluetooth_low_latency_badge_uninstalled">未安装</string>
+    <string name="bluetooth_low_latency_badge_game">游戏</string>
+    <string name="bluetooth_low_latency_reset_title">重置自定义规则？</string>
+    <string name="bluetooth_low_latency_reset_message">将清空所有自定义添加与排除规则，并恢复系统默认列表。</string>
+    <string name="bluetooth_low_latency_toast_reset">已重置自定义规则</string>
+    <string name="bluetooth_low_latency_toast_nothing_to_reset">当前没有可重置的自定义规则</string>
 </resources>

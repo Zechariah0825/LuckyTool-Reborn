@@ -1602,4 +1602,36 @@
     <string name="settings_enable_glass_summary">啟用懸浮底欄的液態玻璃效果</string>
     <string name="allow_third_party_installer">允許第三方安裝程式</string>
     <string name="allow_third_party_installer_summary">依系統預設選擇開啟 APK，允許記住第三方安裝程式</string>
+    <!--藍牙遊戲低延遲白名單（OplusBluetoothPage / BluetoothLowLatencyPage）-->
+    <string name="bluetooth_low_latency_category">遊戲低延遲音訊</string>
+    <string name="bluetooth_low_latency_mode">低延遲白名單模式</string>
+    <string name="bluetooth_low_latency_mode_custom">自訂白名單</string>
+    <string name="bluetooth_low_latency_mode_all_apps">全部應用程式</string>
+    <string name="bluetooth_low_latency_mode_tips">修改即時生效，無需重啟藍牙。需搭配支援低延遲的耳機，並在遊戲助手中開啟遊戲低延遲。</string>
+    <string name="bluetooth_low_latency_whitelist">藍牙低延遲白名單</string>
+    <string name="bluetooth_low_latency_summary_counts">自訂 +%1$d / -%2$d</string>
+    <string name="bluetooth_low_latency_summary_all_apps">已對全部應用程式啟用（已排除：%1$d）</string>
+    <string name="bluetooth_low_latency_summary_default_rules">目前使用系統預設列表（點擊自訂）</string>
+    <string name="bluetooth_low_latency_info_title">使用說明與即時生效</string>
+    <string name="bluetooth_low_latency_info_summary">變更即時同步至藍牙處理程序，不影響系統藍牙 IOT/RUS 雲端更新；僅在首次啟用作用域後需使用右上角重啟藍牙。</string>
+    <string name="bluetooth_low_latency_search_hint">搜尋應用或包名</string>
+    <string name="bluetooth_low_latency_action_reset">重設自訂項目</string>
+    <string name="bluetooth_low_latency_all_apps_banner_title">已啟用全部應用程式模式</string>
+    <string name="bluetooth_low_latency_all_apps_banner_summary">預設允許所有應用程式進入低延遲，關閉下方開關即可將其排除（已排除 %1$d 項）。</string>
+    <string name="bluetooth_low_latency_default_mode_banner_summary">目前模式為預設，切換至「自訂白名單」或「全部應用程式」後生效。</string>
+    <string name="bluetooth_low_latency_dual_mode_stats">生效 %1$d · 新增 +%2$d · 排除 %3$d</string>
+    <string name="bluetooth_low_latency_filter_games_only">僅顯示遊戲</string>
+    <string name="bluetooth_low_latency_filter_user_added">自訂新增</string>
+    <string name="bluetooth_low_latency_filter_built_in">系統內建</string>
+    <string name="bluetooth_low_latency_filter_excluded">已排除</string>
+    <string name="bluetooth_low_latency_filter_installed">僅已安裝</string>
+    <string name="bluetooth_low_latency_badge_user_added">自訂</string>
+    <string name="bluetooth_low_latency_badge_built_in">內建</string>
+    <string name="bluetooth_low_latency_badge_excluded">已排除</string>
+    <string name="bluetooth_low_latency_badge_uninstalled">未安裝</string>
+    <string name="bluetooth_low_latency_badge_game">遊戲</string>
+    <string name="bluetooth_low_latency_reset_title">重設自訂規則？</string>
+    <string name="bluetooth_low_latency_reset_message">將清除所有自訂新增與排除規則，並恢復系統預設列表。</string>
+    <string name="bluetooth_low_latency_toast_reset">已重設自訂規則</string>
+    <string name="bluetooth_low_latency_toast_nothing_to_reset">目前沒有可重設的自訂規則</string>
 </resources>

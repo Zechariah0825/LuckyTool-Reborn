@@ -422,4 +422,10 @@
         <item>响铃 静音</item>
     </string-array>
 
+    <string-array name="bluetooth_low_latency_mode_entries">
+        <item>@string/default_</item>
+        <item>@string/bluetooth_low_latency_mode_custom</item>
+        <item>@string/bluetooth_low_latency_mode_all_apps</item>
+    </string-array>
+
 </resources>

@@ -1054,4 +1054,36 @@
     <string name="no_error_message">エラーメッセージなし</string>
     <string name="select_color">色を選択</string>
     <string name="current_color">現在の色: %1$s</string>
+    <!--Bluetooth ゲーム低遅延ホワイトリスト（OplusBluetoothPage / BluetoothLowLatencyPage）-->
+    <string name="bluetooth_low_latency_category">ゲーム低遅延オーディオ</string>
+    <string name="bluetooth_low_latency_mode">低遅延ホワイトリストモード</string>
+    <string name="bluetooth_low_latency_mode_custom">カスタムホワイトリスト</string>
+    <string name="bluetooth_low_latency_mode_all_apps">すべてのアプリ</string>
+    <string name="bluetooth_low_latency_mode_tips">Bluetooth の再起動なしで即時反映されます。低遅延対応イヤホンとゲームスペースでの低遅延設定が必要です。</string>
+    <string name="bluetooth_low_latency_whitelist">Bluetooth 低遅延ホワイトリスト</string>
+    <string name="bluetooth_low_latency_summary_counts">カスタム +%1$d / -%2$d</string>
+    <string name="bluetooth_low_latency_summary_all_apps">すべてのアプリで有効（除外: %1$d）</string>
+    <string name="bluetooth_low_latency_summary_default_rules">ROM デフォルトを使用中（タップしてカスタマイズ）</string>
+    <string name="bluetooth_low_latency_info_title">使い方と即時反映</string>
+    <string name="bluetooth_low_latency_info_summary">変更は com.android.bluetooth に即時同期され、ROM の OTA/RUS 更新も維持されます。初回有効化時のみ右上から再起動してください。</string>
+    <string name="bluetooth_low_latency_search_hint">アプリ名・パッケージ名で検索</string>
+    <string name="bluetooth_low_latency_action_reset">カスタマイズをリセット</string>
+    <string name="bluetooth_low_latency_all_apps_banner_title">全アプリモード有効</string>
+    <string name="bluetooth_low_latency_all_apps_banner_summary">デフォルトですべてのアプリが許可されます。下のスイッチをオフにすると除外できます（除外中 %1$d 件）。</string>
+    <string name="bluetooth_low_latency_default_mode_banner_summary">現在デフォルトモードです。「カスタムホワイトリスト」または「すべてのアプリ」に切り替えると有効になります。</string>
+    <string name="bluetooth_low_latency_dual_mode_stats">有効 %1$d · 追加 +%2$d · 除外 %3$d</string>
+    <string name="bluetooth_low_latency_filter_games_only">ゲームのみ</string>
+    <string name="bluetooth_low_latency_filter_user_added">ユーザー追加</string>
+    <string name="bluetooth_low_latency_filter_built_in">プリセット</string>
+    <string name="bluetooth_low_latency_filter_excluded">除外済み</string>
+    <string name="bluetooth_low_latency_filter_installed">インストール済みのみ</string>
+    <string name="bluetooth_low_latency_badge_user_added">追加</string>
+    <string name="bluetooth_low_latency_badge_built_in">内蔵</string>
+    <string name="bluetooth_low_latency_badge_excluded">除外</string>
+    <string name="bluetooth_low_latency_badge_uninstalled">未インストール</string>
+    <string name="bluetooth_low_latency_badge_game">ゲーム</string>
+    <string name="bluetooth_low_latency_reset_title">カスタマイズをリセットしますか？</string>
+    <string name="bluetooth_low_latency_reset_message">カスタムの追加・除外ルールをすべて消去し、ROM デフォルトに戻します。</string>
+    <string name="bluetooth_low_latency_toast_reset">カスタマイズをリセットしました</string>
+    <string name="bluetooth_low_latency_toast_nothing_to_reset">リセットするカスタムルールがありません</string>
 </resources>
