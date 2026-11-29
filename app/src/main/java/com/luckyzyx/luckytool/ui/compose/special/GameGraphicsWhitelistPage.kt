@@ -66,6 +66,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.luckyzyx.luckytool.R
 import com.luckyzyx.luckytool.data.AppInfo
@@ -767,7 +768,7 @@ private fun GameGraphicsAppRow(
                     style = MiuixTheme.textStyles.headline1.copy(fontWeight = FontWeight.Medium),
                     color = MiuixTheme.colorScheme.onSurface,
                     maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
+                    overflow = if (row.isInstalled) TextOverflow.Ellipsis else TextOverflow.MiddleEllipsis,
                 )
                 if (row.isInstalled) {
                     MiuixText(
@@ -775,7 +776,7 @@ private fun GameGraphicsAppRow(
                         style = MiuixTheme.textStyles.body2,
                         color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                         maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
+                        overflow = TextOverflow.MiddleEllipsis,
                     )
                 }
                 if (statusBadges.isNotEmpty()) {
@@ -812,7 +813,7 @@ private fun GameGraphicsAppRow(
                             Text(
                                 text = row.displayName,
                                 maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
+                                overflow = if (row.isInstalled) TextOverflow.Ellipsis else TextOverflow.MiddleEllipsis,
                             )
                         },
                         supportingContent = if (row.isInstalled || statusBadges.isNotEmpty()) {
@@ -822,7 +823,7 @@ private fun GameGraphicsAppRow(
                                         Text(
                                             text = row.packageName,
                                             maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
+                                            overflow = TextOverflow.MiddleEllipsis,
                                         )
                                     }
                                     if (statusBadges.isNotEmpty()) {
@@ -905,9 +906,9 @@ private fun resolveFeatureToggleColors(
     return if (miuix) {
         when {
             active -> Triple(
-                MiuixTheme.colorScheme.primary.copy(alpha = 0.14f),
+                MiuixTheme.colorScheme.primary.copy(alpha = 0.22f),
                 MiuixTheme.colorScheme.primary,
-                MiuixTheme.colorScheme.primary.copy(alpha = 0.35f),
+                MiuixTheme.colorScheme.primary.copy(alpha = 0.85f),
             )
             excluded -> Triple(
                 MiuixTheme.colorScheme.errorContainer,
@@ -923,9 +924,9 @@ private fun resolveFeatureToggleColors(
     } else {
         when {
             active -> Triple(
-                MaterialTheme.colorScheme.primaryContainer,
-                MaterialTheme.colorScheme.onPrimaryContainer,
-                null,
+                MaterialTheme.colorScheme.primary.copy(alpha = 0.22f),
+                MaterialTheme.colorScheme.primary,
+                MaterialTheme.colorScheme.primary.copy(alpha = 0.85f),
             )
             excluded -> Triple(
                 MaterialTheme.colorScheme.errorContainer,
@@ -962,6 +963,11 @@ private fun FeatureToggleButton(
         excluded -> Icons.Rounded.Close
         else -> null
     }
+    val labelWeight = when {
+        active -> FontWeight.Bold
+        excluded -> FontWeight.Medium
+        else -> FontWeight.Normal
+    }
 
     Row(
         modifier = modifier
@@ -974,7 +980,7 @@ private fun FeatureToggleButton(
                 haptic.performHapticFeedback(HapticFeedbackType.VirtualKey)
                 onClick()
             }
-            .padding(horizontal = 8.dp, vertical = 7.dp),
+            .padding(horizontal = 6.dp, vertical = 7.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterHorizontally),
     ) {
@@ -984,14 +990,14 @@ private fun FeatureToggleButton(
                     imageVector = stateIcon,
                     contentDescription = null,
                     tint = contentColor,
-                    modifier = Modifier.size(15.dp),
+                    modifier = Modifier.size(13.dp),
                 )
             } else {
                 Icon(
                     imageVector = stateIcon,
                     contentDescription = null,
                     tint = contentColor,
-                    modifier = Modifier.size(15.dp),
+                    modifier = Modifier.size(13.dp),
                 )
             }
         }
@@ -999,20 +1005,24 @@ private fun FeatureToggleButton(
             MiuixText(
                 text = label,
                 style = MiuixTheme.textStyles.footnote1.copy(
-                    fontWeight = if (active || excluded) FontWeight.Medium else FontWeight.Normal,
+                    fontSize = 11.5.sp,
+                    fontWeight = labelWeight,
                 ),
                 color = contentColor,
                 maxLines = 1,
+                softWrap = false,
                 overflow = TextOverflow.Ellipsis,
             )
         } else {
             Text(
                 text = label,
                 style = MaterialTheme.typography.labelMedium.copy(
-                    fontWeight = if (active || excluded) FontWeight.Medium else FontWeight.Normal,
+                    fontSize = 11.5.sp,
+                    fontWeight = labelWeight,
                 ),
                 color = contentColor,
                 maxLines = 1,
+                softWrap = false,
                 overflow = TextOverflow.Ellipsis,
             )
         }

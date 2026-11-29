@@ -1656,7 +1656,7 @@
     <string name="game_graphics_mode_custom">Custom whitelist</string>
     <string name="game_graphics_mode_all_games">All games</string>
     <string name="game_graphics_mode_tips">Unlock Frame Interpolation and Super Resolution for selected or all games.</string>
-    <string name="game_graphics_whitelist">Game graphics whitelist</string>
+    <string name="game_graphics_whitelist">Graphics whitelist</string>
     <string name="game_graphics_summary_counts">Custom +%1$d / -%2$d</string>
     <string name="game_graphics_summary_all_games">All games enabled (%1$d excluded)</string>
     <string name="game_graphics_summary_default_rules">ROM defaults (tap to customize)</string>
