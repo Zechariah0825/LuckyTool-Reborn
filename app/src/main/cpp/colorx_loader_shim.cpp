@@ -29,10 +29,31 @@ constexpr int32_t kVkErrorLayerNotPresent = -6;
 
 // Verified from Colorx.apk!/lib/arm64-v8a/libcolorx.so:
 // - GLES game=31 (DNFGLHooks): Memc2DComponent + SRBlackBoxGLComponentCommon + EDRGLComponentCommon,
-//   zero custom shader/draw hooks.
-// - Vulkan game=1 (vk::Pubg): Memc2DComponent + OSR2DCommonComponent, engineMemcmp=false.
+//   zero custom shader/draw hooks. Its 2nd loadMemcConfig("com.tencent.tmgp.dnf_memc") overwrites
+//   thread_name/viper_smart_disable/ai_ui_detection, which shim_eglMakeCurrent restores by
+//   reapplying common_memc once s_loadMemcConfig_once completes.
+// - Vulkan game=50 (vk::games::Yjwujian / com.netease.l22_vulkan): Memc2DComponent-only (zero
+//   3D/VRS/DAPR/shader interference), zero filterEngine/memcmp check (only filterThread from
+//   colorx_common_config["vulkan"]["yjwujian"], relaxed to ".*" via RUS), and embedded
+//   com.netease.l22_vulkan_memc sets only {"enable_memc_all_scene": true}.
 constexpr int32_t kGlesGenericGameId = 31;
-constexpr int32_t kVkGenericGameId = 1;
+constexpr int32_t kVkGenericGameId = 50;
+
+// Optional libcolorx.so exports used to restore wildcard common_memc after GLES game=31's
+// embedded per-game JSON overlay (verified in Colorx.apk!/lib/arm64-v8a/libcolorx.so).
+constexpr const char* kSymGetCommonMemcRus =
+    "_ZN6colorx4ctrl27getCurrentCommonMEMCRusDataEv";
+constexpr const char* kSymLoadMemcConfig =
+    "_ZN6colorx5games10components16MemcConfigReader14loadMemcConfigEPKc"
+    "RKNSt3__112basic_stringIcNS5_11char_traitsIcEENS5_9allocatorIcEEEE"
+    "RNS1_4memc10MemcConfigE";
+constexpr const char* kSymDebugMemcConfig =
+    "_ZN6colorx5games10components4memc14ConfigDatabase17s_DebugMemcConfigE";
+constexpr const char* kSymConfigDatabaseLoad =
+    "_ZN6colorx5games10components4memc14ConfigDatabase4loadEi";
+constexpr const char* kSymLoadMemcConfigOnce =
+    "_ZN6colorx5games10components21s_loadMemcConfig_onceE";
+constexpr uint64_t kOnceFlagComplete = ~static_cast<uint64_t>(0u);
 
 // ANDROID_NAMESPACE_TYPE_ISOLATED (1) | ANDROID_NAMESPACE_TYPE_SHARED (2)
 constexpr uint64_t kNamespaceTypeIsolatedShared = 0x3u;
@@ -74,6 +95,30 @@ using PfnIniLoad = void* (*)(const char* data, void* memctx);
 // libcolorx.so GLES entrypoints (verified from libcolorx-loader.so 0xb530 / 0xb554)
 using PfnColorXInitialize = void (*)(void* layer_id, PfnGlesGetProcAddrArg gpa, void* ini);
 using PfnColorXGetProcAddress = void* (*)(const char* name, void* next);
+using PfnEglMakeCurrent = uint32_t (*)(void* display, void* draw, void* read, void* context);
+using PfnGetCommonMemcRusData = const char* (*)(void);
+using PfnLoadMemcConfig = bool (*)(const char* key, const void* rus_std_string, void* memc_config);
+using PfnConfigDatabaseLoad = void (*)(int32_t mode);
+
+// Matches AArch64 Android NDK libc++ ABI v1 std::__1::basic_string<char> layout
+// (verified at libcolorx.so MemcConfigReader::loadMemcConfig 0xa0e544..0xa0e588).
+// Passed strictly as const std::__1::string& (read-only, never mutated or freed by callee).
+struct alignas(void*) LibcppStringView {
+    union {
+        struct {
+            uint8_t size_tag;
+            char data[23];
+        } short_str;
+        struct {
+            size_t cap_flag;
+            size_t size;
+            const char* data;
+        } long_str;
+    };
+};
+static_assert(sizeof(LibcppStringView) == 24, "libc++ std::__1::string ABI size mismatch");
+static_assert(alignof(LibcppStringView) == alignof(void*),
+              "libc++ std::__1::string ABI align mismatch");
 
 // libcolorx.so Vulkan entrypoints (verified from libcolorx-loader.so 0xaa7c & libcolorx.so 0x84fc20)
 using PfnColorXInitVkProgram = bool (*)(int32_t game_id, void* ini);
@@ -108,6 +153,14 @@ bool g_gl_ready = false;
 void* g_gl_ini = nullptr;
 PfnColorXInitialize g_gl_initialize = nullptr;
 PfnColorXGetProcAddress g_gl_get_proc_address = nullptr;
+bool g_gl_can_reapply_memc = false;
+bool g_gl_memc_reapplied = false;
+PfnEglMakeCurrent g_gl_hook_egl_make_current = nullptr;
+PfnGetCommonMemcRusData g_gl_get_common_memc_rus = nullptr;
+PfnLoadMemcConfig g_gl_load_memc_config = nullptr;
+void* g_gl_debug_memc_config = nullptr;
+PfnConfigDatabaseLoad g_gl_config_db_load = nullptr;
+const uint64_t* g_gl_load_memc_once = nullptr;
 
 // Vulkan state (written under g_init_mutex; function pointers also published via release/acquire).
 bool g_vk_ready = false;
@@ -358,6 +411,94 @@ void* synthesize_ini_locked(int32_t game_id) {
     return ini;
 }
 
+LibcppStringView make_libcpp_string_view(const char* cstr) {
+    LibcppStringView view;
+    memset(&view, 0, sizeof(view));
+    if (cstr == nullptr) {
+        return view;
+    }
+    const size_t len = strlen(cstr);
+    if (len <= 22u) {
+        view.short_str.size_tag = static_cast<uint8_t>(len << 1u);
+        if (len > 0u) {
+            memcpy(view.short_str.data, cstr, len);
+        }
+        view.short_str.data[len] = '\0';
+    } else {
+        // libc++ ABI v1 long cap is even (stored with LSB=1); ensure cap >= len + 1.
+        view.long_str.cap_flag = ((len + 2u) & ~static_cast<size_t>(1u)) | 1u;
+        view.long_str.size = len;
+        view.long_str.data = cstr;
+    }
+    return view;
+}
+
+bool reapply_gles_common_memc_if_ready() {
+    if (atomic_load_acquire(&g_gl_memc_reapplied)) {
+        return false;
+    }
+
+    pthread_mutex_lock(&g_init_mutex);
+    if (g_gl_memc_reapplied) {
+        pthread_mutex_unlock(&g_init_mutex);
+        return false;
+    }
+    if (g_gl_load_memc_once == nullptr || g_gl_get_common_memc_rus == nullptr ||
+        g_gl_load_memc_config == nullptr || g_gl_debug_memc_config == nullptr ||
+        g_gl_config_db_load == nullptr) {
+        pthread_mutex_unlock(&g_init_mutex);
+        return false;
+    }
+
+    // Wait until Memc2DComponent's std::call_once(s_loadMemcConfig_once) finishes loading
+    // common_memc + com.tencent.tmgp.dnf_memc before re-applying wildcard common_memc on top.
+    if (__atomic_load_n(g_gl_load_memc_once, __ATOMIC_ACQUIRE) != kOnceFlagComplete) {
+        pthread_mutex_unlock(&g_init_mutex);
+        return false;
+    }
+
+    const char* common_rus = g_gl_get_common_memc_rus();
+    if (common_rus == nullptr || common_rus[0] == '\0') {
+        atomic_store_release(&g_gl_memc_reapplied, true);
+        pthread_mutex_unlock(&g_init_mutex);
+        __android_log_print(ANDROID_LOG_WARN, kLogTag,
+                            "Skipping GLES common_memc reapply for %s: empty RUS payload",
+                            g_proc_name);
+        return false;
+    }
+
+    const LibcppStringView rus_view = make_libcpp_string_view(common_rus);
+    const bool loaded = g_gl_load_memc_config("common_memc", &rus_view, g_gl_debug_memc_config);
+    if (loaded) {
+        g_gl_config_db_load(0);
+    }
+    atomic_store_release(&g_gl_memc_reapplied, true);
+    pthread_mutex_unlock(&g_init_mutex);
+
+    __android_log_print(ANDROID_LOG_INFO, kLogTag,
+                        "Reapplied GLES wildcard common_memc for %s (loaded=%d)",
+                        g_proc_name, loaded ? 1 : 0);
+    return loaded;
+}
+
+uint32_t shim_eglMakeCurrent(void* display, void* draw, void* read, void* context) {
+    PfnEglMakeCurrent hook_fn = atomic_load_acquire(&g_gl_hook_egl_make_current);
+    if (hook_fn == nullptr) {
+        return 0u;
+    }
+    const uint32_t res = hook_fn(display, draw, read, context);
+    if (res != 0u && display != nullptr && context != nullptr &&
+        !atomic_load_acquire(&g_gl_memc_reapplied)) {
+        if (reapply_gles_common_memc_if_ready()) {
+            // Re-run HOOK_eglMakeCurrent once so MemcHook::eglMakeCurrent immediately
+            // re-evaluates thread_name (".*") on the active render thread.
+            const uint32_t retry_res = hook_fn(display, draw, read, context);
+            return retry_res != 0u ? retry_res : res;
+        }
+    }
+    return res;
+}
+
 bool init_gles_shim() {
     pthread_mutex_lock(&g_init_mutex);
     if (g_gl_ready) {
@@ -387,12 +528,33 @@ bool init_gles_shim() {
         }
     }
 
+    void* get_common_rus_sym = dlsym(g_colorx_handle, kSymGetCommonMemcRus);
+    void* load_memc_sym = dlsym(g_colorx_handle, kSymLoadMemcConfig);
+    void* debug_memc_cfg_sym = dlsym(g_colorx_handle, kSymDebugMemcConfig);
+    void* config_db_load_sym = dlsym(g_colorx_handle, kSymConfigDatabaseLoad);
+    void* load_once_sym = dlsym(g_colorx_handle, kSymLoadMemcConfigOnce);
+    if (get_common_rus_sym != nullptr && load_memc_sym != nullptr &&
+        debug_memc_cfg_sym != nullptr && config_db_load_sym != nullptr &&
+        load_once_sym != nullptr) {
+        g_gl_get_common_memc_rus = reinterpret_cast<PfnGetCommonMemcRusData>(get_common_rus_sym);
+        g_gl_load_memc_config = reinterpret_cast<PfnLoadMemcConfig>(load_memc_sym);
+        g_gl_debug_memc_config = debug_memc_cfg_sym;
+        g_gl_config_db_load = reinterpret_cast<PfnConfigDatabaseLoad>(config_db_load_sym);
+        g_gl_load_memc_once = reinterpret_cast<const uint64_t*>(load_once_sym);
+        atomic_store_release(&g_gl_can_reapply_memc, true);
+    } else {
+        __android_log_print(ANDROID_LOG_WARN, kLogTag,
+                            "GLES common_memc reapply symbols unavailable on this libcolorx.so");
+    }
+
     atomic_store_release(&g_gl_initialize, reinterpret_cast<PfnColorXInitialize>(init_sym));
     atomic_store_release(&g_gl_get_proc_address,
                          reinterpret_cast<PfnColorXGetProcAddress>(gpa_sym));
     g_gl_ready = true;
     __android_log_print(ANDROID_LOG_INFO, kLogTag,
-                        "GLES shim ready for %s (game=%d)", g_proc_name, kGlesGenericGameId);
+                        "GLES shim ready for %s (game=%d, memc_reapply=%d)",
+                        g_proc_name, kGlesGenericGameId,
+                        atomic_load_acquire(&g_gl_can_reapply_memc) ? 1 : 0);
     pthread_mutex_unlock(&g_init_mutex);
     return true;
 }
@@ -566,10 +728,18 @@ COLORX_EXPORT void ColorX_Initialize(void* layer_id, PfnGlesGetProcAddrArg get_p
 
 COLORX_EXPORT void* ColorX_GetProcAddress(const char* name, void* next) {
     PfnColorXGetProcAddress gpa_fn = atomic_load_acquire(&g_gl_get_proc_address);
-    if (gpa_fn != nullptr) {
-        return gpa_fn(name, next);
+    if (gpa_fn == nullptr) {
+        return next;
     }
-    return next;
+    void* resolved = gpa_fn(name, next);
+    if (name != nullptr && strcmp(name, "eglMakeCurrent") == 0 && resolved != nullptr &&
+        resolved != next && resolved != reinterpret_cast<void*>(&shim_eglMakeCurrent) &&
+        atomic_load_acquire(&g_gl_can_reapply_memc)) {
+        atomic_store_release(&g_gl_hook_egl_make_current,
+                             reinterpret_cast<PfnEglMakeCurrent>(resolved));
+        return reinterpret_cast<void*>(&shim_eglMakeCurrent);
+    }
+    return resolved;
 }
 
 COLORX_EXPORT void AndroidGLESLayer_Initialize(void* layer_id,

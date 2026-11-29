@@ -36,16 +36,18 @@ import java.util.concurrent.ConcurrentHashMap
  *    - `isPkgEnable(rusName, pkg)` -> unlocks common ColorX/MEMC/OSR2D RUS files (and wildcard
  *      per-game MEMC RUS files for non-INI games) for enabled packages.
  * 2. `com.android.server.app.features.GameColorx`:
- *    - `getColorxLayerPath(procName)` -> keeps stock `Colorx.apk!/lib/<abi>` for the 100
- *      INI-native stock sections ([STOCK_COLORX_INI_PACKAGES]), routes non-INI whitelisted games
- *      to LuckyTool-Reborn's arm64-v8a shim `libcolorx-loader.so` (`<sourceDir>!/lib/<abi>`,
- *      preserving stock `setColorxVersion` and falling back to stock `Colorx.apk` if unavailable),
- *      and suppresses loading when both FI and SR are explicitly excluded with no other stock
- *      ColorX features.
+ *    - `getColorxLayerPath(procName)` -> resolves `com.oplus.colorx` first on Android 16/17+
+ *      (falling back to `GraphicEnhancementRusConfig.getColorxPackageName()`), keeps stock
+ *      `Colorx.apk!/lib/<abi>` for the 100 INI-native stock sections ([STOCK_COLORX_INI_PACKAGES]),
+ *      routes non-INI whitelisted games to LuckyTool-Reborn's arm64-v8a shim `libcolorx-loader.so`
+ *      (`<sourceDir>!/lib/<abi>`, preserving stock `setColorxVersion` and falling back to stock
+ *      `Colorx.apk` if unavailable), and suppresses loading when both FI and SR are explicitly
+ *      excluded with no other stock ColorX features.
  *    - `getRusFile(pkgName, rusName, rusInnerVersion)` -> returns reversed-Base64 wildcard MEMC
- *      RUS JSON (`version: "99.9.9"`, `thread_name: ".*"`, `use_regex_match: true`,
- *      `enable_memc_all_scene: true`, empty `scenes.white_list`) for non-INI whitelisted games
- *      while leaving INI-native games on stock RUS configs.
+ *      and `colorx_common_config` RUS JSON (`version: "99.9.9"`, `thread_name: ".*"`,
+ *      `use_regex_match: true`, `enable_memc_all_scene: true`, `vulkan.yjwujian.filterThread: ".*"`,
+ *      empty `scenes.white_list`) for non-INI whitelisted games while leaving INI-native games on
+ *      stock RUS configs.
  *    - `isVerySafe(pkg)` -> returns `false` (SAFE; inverted semantics) for enabled games so root
  *      detection does not zero out ColorX features.
  *    - `isColorXSupport(pkg)` -> bypasses cloud `"colorx_off"` kill-switch for enabled games.
@@ -90,7 +92,8 @@ object UnlockGameGraphicsEnhancement : YukiBaseHooker() {
         CAP_SUPPORT_OSR_1_0 or CAP_SUPPORT_OSR_2_0
 
     internal const val DEFAULT_DSR_COMMAND = 4
-    private const val DEFAULT_COLORX_PACKAGE = "com.oplus.colorx"
+    internal const val DEFAULT_COLORX_PACKAGE = "com.oplus.colorx"
+    internal const val API_LEVEL_PREFER_OPLUS_COLORX = 36
     private const val MAX_CATEGORY_CACHE_SIZE = 512
 
     internal const val RUS_PREFIX_COOLEX_GAMEDATA = "sys_coolex_gamedata_"
@@ -708,15 +711,9 @@ object UnlockGameGraphicsEnhancement : YukiBaseHooker() {
     private fun resolveColorxLayerPath(gameColorx: Any, contextHint: Context?): String? {
         val ctx = contextHint ?: resolveSystemContext() ?: return null
         val pm = ctx.packageManager ?: return null
-        val colorxPkg = readColorxPackageName()
         // Read calling user BEFORE clearing Binder identity so multi-user / work profiles resolve properly.
         val userId = readCallingUserId()
-        val colorxInfo = resolveApplicationInfo(
-            pm = pm,
-            packageName = colorxPkg,
-            userId = userId,
-            fallbackToOwnerUser = false,
-        ) ?: return null
+        val colorxInfo = resolveColorxApplicationInfo(pm, userId) ?: return null
 
         val sourceDir = colorxInfo.sourceDir
         if (sourceDir.isNullOrBlank()) return null
@@ -729,16 +726,10 @@ object UnlockGameGraphicsEnhancement : YukiBaseHooker() {
     private fun resolveShimLayerPath(gameColorx: Any, contextHint: Context?): String? {
         val ctx = contextHint ?: resolveSystemContext() ?: return null
         val pm = ctx.packageManager ?: return null
-        val colorxPkg = readColorxPackageName()
         // Read calling user BEFORE clearing Binder identity so multi-user / work profiles resolve properly.
         val userId = readCallingUserId()
 
-        val colorxInfo = resolveApplicationInfo(
-            pm = pm,
-            packageName = colorxPkg,
-            userId = userId,
-            fallbackToOwnerUser = false,
-        )
+        val colorxInfo = resolveColorxApplicationInfo(pm, userId)
         if (colorxInfo != null) {
             // Keep GameColorx.mColorxPkgVersionCode synchronized with stock Colorx.apk for libcolorx.so.
             updateColorxVersion(gameColorx, colorxInfo)
@@ -761,6 +752,19 @@ object UnlockGameGraphicsEnhancement : YukiBaseHooker() {
         if (stockSourceDir.isNullOrBlank()) return null
         val stockAbi = chooseAbiForPackage(gameColorx, colorxInfo)
         return "$stockSourceDir!/lib/$stockAbi"
+    }
+
+    private fun resolveColorxApplicationInfo(pm: PackageManager, userId: Int): ApplicationInfo? {
+        for (candidate in resolveColorxPackageCandidates(readColorxPackageName())) {
+            val info = resolveApplicationInfo(
+                pm = pm,
+                packageName = candidate,
+                userId = userId,
+                fallbackToOwnerUser = false,
+            )
+            if (info != null) return info
+        }
+        return null
     }
 
     private fun readCallingUserId(): Int = runCatching {
@@ -1159,6 +1163,66 @@ object UnlockGameGraphicsEnhancement : YukiBaseHooker() {
     }
 
     /**
+     * Returns the ordered ColorX APK package candidates to resolve for stock layer path &
+     * `setColorxVersion` sync.
+     *
+     * ColorOS 17 (`oplus-services.jar` `GameColorx.getColorxLayerPath`) hardcodes
+     * `"com.oplus.colorx"` on Android 16/17+ even when `GraphicEnhancementRusConfig` still returns
+     * the legacy `"com.oppo.colorx"` default, so API 36+ probes `"com.oplus.colorx"` first and
+     * falls back to the RUS package; older APIs probe the RUS package first with a fallback to
+     * `"com.oplus.colorx"`.
+     */
+    internal fun resolveColorxPackageCandidates(
+        rusPackageName: String?,
+        sdkInt: Int = Build.VERSION.SDK_INT,
+    ): List<String> {
+        val rusPkg = rusPackageName?.trim()?.takeIf { it.isNotEmpty() }
+        val ordered = if (sdkInt >= API_LEVEL_PREFER_OPLUS_COLORX) {
+            listOfNotNull(DEFAULT_COLORX_PACKAGE, rusPkg)
+        } else {
+            listOfNotNull(rusPkg, DEFAULT_COLORX_PACKAGE)
+        }
+        return ordered.distinct()
+    }
+
+    /**
+     * Builds the plain wildcard `sys_coolex_gamedata_colorx_common_config` RUS JSON consumed by
+     * `libcolorx.so`'s `PropertyConfig::initCommonConfig` (`Th_CfgFromOif`).
+     *
+     * Preserves stock global fields (`gles.edr.cmdTransByWs`, `vulkan.oemize.{QCOM,MTK}`) while
+     * relaxing `vulkan.yjwujian.filterThread` to `".*"` so the non-INI Vulkan shim profile
+     * (`game_id = 50`, `vk::games::Yjwujian`) accepts render/instance/device creation on any
+     * engine or thread name.
+     */
+    internal fun buildWildcardColorxCommonConfigJson(): String = JSONObject().apply {
+        put("version", WILDCARD_RUS_VERSION)
+        put(
+            "gles",
+            JSONObject().apply {
+                put("edr", JSONObject().apply { put("cmdTransByWs", true) })
+            },
+        )
+        put(
+            "vulkan",
+            JSONObject().apply {
+                put(
+                    "oemize",
+                    JSONObject().apply {
+                        put("QCOM", true)
+                        put("MTK", true)
+                    },
+                )
+                put(
+                    "yjwujian",
+                    JSONObject().apply {
+                        put("filterThread", ".*")
+                    },
+                )
+            },
+        )
+    }.toString()
+
+    /**
      * Encodes plain UTF-8 RUS JSON using ColorX's exact wire format verified from both
      * `GameColorxRusConfig.parser` (`oplus-services.jar`) and `JsonParserBase::decryptData`
      * (`libcolorx.so` `0x884f10`): standard Base64 followed by full string reversal.
@@ -1185,7 +1249,10 @@ object UnlockGameGraphicsEnhancement : YukiBaseHooker() {
             eligibleInAllGames = eligibleInAllGames,
         )
         if (!enabled) return null
-        val rawJson = buildWildcardMemcRusJson(rusName) ?: return null
+        val rawJson = when (rusName) {
+            RUS_COMMON_COLORX_CONFIG -> buildWildcardColorxCommonConfigJson()
+            else -> buildWildcardMemcRusJson(rusName)
+        } ?: return null
         return encodeColorxRusPayload(rawJson)
     }
 

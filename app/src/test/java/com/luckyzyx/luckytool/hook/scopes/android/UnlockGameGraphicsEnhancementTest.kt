@@ -1107,4 +1107,129 @@ class UnlockGameGraphicsEnhancementTest {
             ),
         )
     }
+
+    @Test
+    fun `resolveColorxPackageCandidates prefers com oplus colorx on API 36+ and RUS package on older APIs`() {
+        assertEquals(
+            listOf("com.oplus.colorx", "com.oppo.colorx"),
+            UnlockGameGraphicsEnhancement.resolveColorxPackageCandidates(
+                rusPackageName = "com.oppo.colorx",
+                sdkInt = 36,
+            ),
+        )
+        assertEquals(
+            listOf("com.oplus.colorx", "com.oppo.colorx"),
+            UnlockGameGraphicsEnhancement.resolveColorxPackageCandidates(
+                rusPackageName = "com.oppo.colorx",
+                sdkInt = 37,
+            ),
+        )
+        assertEquals(
+            listOf("com.oplus.colorx"),
+            UnlockGameGraphicsEnhancement.resolveColorxPackageCandidates(
+                rusPackageName = "com.oplus.colorx",
+                sdkInt = 36,
+            ),
+        )
+        assertEquals(
+            listOf("com.oplus.colorx"),
+            UnlockGameGraphicsEnhancement.resolveColorxPackageCandidates(
+                rusPackageName = "   ",
+                sdkInt = 36,
+            ),
+        )
+        assertEquals(
+            listOf("com.oppo.colorx", "com.oplus.colorx"),
+            UnlockGameGraphicsEnhancement.resolveColorxPackageCandidates(
+                rusPackageName = "com.oppo.colorx",
+                sdkInt = 35,
+            ),
+        )
+        assertEquals(
+            listOf("com.oplus.colorx"),
+            UnlockGameGraphicsEnhancement.resolveColorxPackageCandidates(
+                rusPackageName = null,
+                sdkInt = 34,
+            ),
+        )
+    }
+
+    @Test
+    fun `buildWildcardColorxCommonConfigJson and resolveWildcardRusFileContent relax yjwujian Vulkan thread filter`() {
+        fun decodePayload(encoded: String): JSONObject {
+            val decodedBytes = Base64.getDecoder().decode(encoded.reversed())
+            return JSONObject(String(decodedBytes, Charsets.UTF_8))
+        }
+
+        val customConfig = GameGraphicsWhitelistConfig(
+            mode = GameGraphicsWhitelistPolicy.MODE_CUSTOM,
+            fiAddList = setOf(PKG_CUSTOM, PKG_NON_INI),
+        )
+
+        val encoded = UnlockGameGraphicsEnhancement.resolveWildcardRusFileContent(
+            pkgName = PKG_NON_INI,
+            rusName = RUS_COMMON_COLORX,
+            innerVer = 26_009_010L,
+            config = customConfig,
+            eligibleInAllGames = false,
+        )
+        assertNotNull(encoded)
+        val root = decodePayload(encoded!!)
+        assertEquals(UnlockGameGraphicsEnhancement.WILDCARD_RUS_VERSION, root.getString("version"))
+        assertTrue(root.getJSONObject("gles").getJSONObject("edr").getBoolean("cmdTransByWs"))
+        val vulkan = root.getJSONObject("vulkan")
+        val oemize = vulkan.getJSONObject("oemize")
+        assertTrue(oemize.getBoolean("QCOM"))
+        assertTrue(oemize.getBoolean("MTK"))
+        assertEquals(".*", vulkan.getJSONObject("yjwujian").getString("filterThread"))
+
+        // Subprocess of a non-INI whitelisted package also receives the wildcard common config.
+        assertNotNull(
+            UnlockGameGraphicsEnhancement.resolveWildcardRusFileContent(
+                pkgName = PKG_NON_INI_SUBPROC,
+                rusName = RUS_COMMON_COLORX,
+                innerVer = 0L,
+                config = customConfig,
+                eligibleInAllGames = false,
+            ),
+        )
+
+        // Guard rails: never override INI-native games, MODE_DEFAULT, newer versions, or unlisted apps.
+        assertNull(
+            UnlockGameGraphicsEnhancement.resolveWildcardRusFileContent(
+                pkgName = PKG_CUSTOM,
+                rusName = RUS_COMMON_COLORX,
+                innerVer = 0L,
+                config = customConfig,
+                eligibleInAllGames = true,
+            ),
+        )
+        assertNull(
+            UnlockGameGraphicsEnhancement.resolveWildcardRusFileContent(
+                pkgName = PKG_NON_INI,
+                rusName = RUS_COMMON_COLORX,
+                innerVer = 0L,
+                config = GameGraphicsWhitelistConfig(mode = GameGraphicsWhitelistPolicy.MODE_DEFAULT),
+                eligibleInAllGames = true,
+            ),
+        )
+        assertNull(
+            UnlockGameGraphicsEnhancement.resolveWildcardRusFileContent(
+                pkgName = PKG_NON_INI,
+                rusName = RUS_COMMON_COLORX,
+                innerVer = UnlockGameGraphicsEnhancement.WILDCARD_RUS_INNER_VERSION,
+                config = customConfig,
+                eligibleInAllGames = false,
+            ),
+        )
+        assertNull(
+            UnlockGameGraphicsEnhancement.resolveWildcardRusFileContent(
+                pkgName = "com.example.unlisted",
+                rusName = RUS_COMMON_COLORX,
+                innerVer = 0L,
+                config = customConfig,
+                eligibleInAllGames = true,
+            ),
+        )
+    }
 }
