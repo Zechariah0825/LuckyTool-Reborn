@@ -422,4 +422,10 @@
         <item>响铃 静音</item>
     </string-array>
 
+    <string-array name="game_graphics_mode_entries">
+        <item>@string/default_</item>
+        <item>@string/game_graphics_mode_custom</item>
+        <item>@string/game_graphics_mode_all_games</item>
+    </string-array>
+
 </resources>

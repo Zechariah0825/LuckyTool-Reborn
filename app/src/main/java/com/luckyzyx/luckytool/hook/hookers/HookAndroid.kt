@@ -39,6 +39,7 @@ import com.luckyzyx.luckytool.hook.scopes.android.ReplaceSystemRootStateDetectio
 import com.luckyzyx.luckytool.hook.scopes.android.ScrollToTopWhiteList
 import com.luckyzyx.luckytool.hook.scopes.android.SetAppUpdateDotDisplayMode
 import com.luckyzyx.luckytool.hook.scopes.android.SystemEnableVolumeKeyControlFlashlight
+import com.luckyzyx.luckytool.hook.scopes.android.UnlockGameGraphicsEnhancement
 import com.luckyzyx.luckytool.hook.scopes.android.ZoomWindowConfig
 import com.luckyzyx.luckytool.utils.A13
 import com.luckyzyx.luckytool.utils.ModulePrefs
@@ -134,6 +135,9 @@ object HookAndroid : YukiBaseHooker() {
 
         //视频动态插帧
         loadHooker(EnableVideoMemcFrameInsertion)
+
+        //全局游戏插帧与超分白名单
+        loadHooker(UnlockGameGraphicsEnhancement)
 
         //安全窗口标志
 //        loadHooker(OplusWindowSecureFlag)

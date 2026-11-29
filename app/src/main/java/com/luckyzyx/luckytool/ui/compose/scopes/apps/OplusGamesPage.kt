@@ -13,6 +13,8 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.luckyzyx.luckytool.R
+import com.luckyzyx.luckytool.hook.scopes.games.GameGraphicsWhitelistPolicy
+import com.luckyzyx.luckytool.hook.scopes.games.GamePackageNameValidator
 import com.luckyzyx.luckytool.ui.compose.components.AppPickerDialog
 import com.luckyzyx.luckytool.ui.compose.components.PrefRow
 import com.luckyzyx.luckytool.ui.compose.components.PrefRowInset
@@ -21,6 +23,7 @@ import com.luckyzyx.luckytool.utils.A14
 import com.luckyzyx.luckytool.utils.AppUtils
 import com.luckyzyx.luckytool.utils.ModulePrefs
 import com.luckyzyx.luckytool.utils.SDK
+import com.luckyzyx.luckytool.utils.arraySummaryLine
 import com.luckyzyx.luckytool.utils.checkPackName
 import com.luckyzyx.luckytool.utils.checkResolveActivity
 import com.luckyzyx.luckytool.utils.getOSVersionCode
@@ -36,10 +39,10 @@ object OplusGamesPage {
     val spec = ScopePageSpec(
         pageKey = "oplus_games",
         prefsName = ModulePrefs,
-        packName = "com.oplus.games",
-        scopes = arrayOf("com.oplus.games", "com.oplus.cosa"),
+        packName = GameGraphicsWhitelistPolicy.PACKAGE_GAMES,
+        scopes = GameGraphicsWhitelistPolicy.RESTART_SCOPE_PACKAGES,
         restartEnabled = true,
-        isVisible = { checkPackName("com.oplus.games") },
+        isVisible = { checkPackName(GameGraphicsWhitelistPolicy.PACKAGE_GAMES) },
     ) {
         val c = requireNotNull(context) { "ScopeScreen 未注入 Context" }
         val appUtils = AppUtils(c)
@@ -278,5 +281,70 @@ object OplusGamesPage {
                 title = c.getString(R.string.enable_super_resolution_feature),
             )
         }
+        // 游戏插帧与超分辨率白名单（全版本可用，支持 Global ColorOS v10+）
+        val graphicsMode = GameGraphicsWhitelistPolicy.normalizeMode(
+            state.getString(
+                GameGraphicsWhitelistPolicy.KEY_MODE,
+                GameGraphicsWhitelistPolicy.MODE_DEFAULT,
+            )
+        )
+        category(c.getString(R.string.game_graphics_category))
+        list(
+            key = GameGraphicsWhitelistPolicy.KEY_MODE,
+            title = c.getString(R.string.game_graphics_mode),
+            entries = c.resources.getStringArray(R.array.game_graphics_mode_entries),
+            entryValues = arrayOf(
+                GameGraphicsWhitelistPolicy.MODE_DEFAULT,
+                GameGraphicsWhitelistPolicy.MODE_CUSTOM,
+                GameGraphicsWhitelistPolicy.MODE_ALL_GAMES,
+            ),
+            default = GameGraphicsWhitelistPolicy.MODE_DEFAULT,
+            summary = arraySummaryLine(
+                c.getString(R.string.current_mode) + ": %s",
+                c.getString(R.string.game_graphics_mode_tips),
+            ),
+            onChange = { value ->
+                GameGraphicsWhitelistPolicy.notifyPrefsValue(
+                    c,
+                    GameGraphicsWhitelistPolicy.KEY_MODE,
+                    value,
+                )
+            },
+        )
+        if (graphicsMode != GameGraphicsWhitelistPolicy.MODE_DEFAULT) {
+            val fiAdd = GamePackageNameValidator.sanitizePackages(
+                state.getStringSet(GameGraphicsWhitelistPolicy.KEY_FI_ADD)
+            )
+            val fiExclude = GamePackageNameValidator.sanitizePackages(
+                state.getStringSet(GameGraphicsWhitelistPolicy.KEY_FI_EXCLUDE)
+            )
+            val srAdd = GamePackageNameValidator.sanitizePackages(
+                state.getStringSet(GameGraphicsWhitelistPolicy.KEY_SR_ADD)
+            )
+            val srExclude = GamePackageNameValidator.sanitizePackages(
+                state.getStringSet(GameGraphicsWhitelistPolicy.KEY_SR_EXCLUDE)
+            )
+            val addedCount = (fiAdd + srAdd).size
+            val excludedCount = (fiExclude + srExclude).size
+            val whitelistSummary = when {
+                graphicsMode == GameGraphicsWhitelistPolicy.MODE_ALL_GAMES ->
+                    c.getString(R.string.game_graphics_summary_all_games, excludedCount)
+
+                addedCount == 0 && excludedCount == 0 ->
+                    c.getString(R.string.game_graphics_summary_default_rules)
+
+                else ->
+                    c.getString(R.string.game_graphics_summary_counts, addedCount, excludedCount)
+            }
+            page(
+                title = c.getString(R.string.game_graphics_whitelist),
+                target = "game_graphics_whitelist",
+                summary = whitelistSummary,
+            )
+        }
+        click(
+            title = c.getString(R.string.game_graphics_info_title),
+            summary = c.getString(R.string.game_graphics_info_summary),
+        )
     }
 }
