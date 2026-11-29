@@ -11,6 +11,7 @@ import com.luckyzyx.luckytool.hook.hookers.HookAudioEffectCenter
 import com.luckyzyx.luckytool.hook.hookers.HookAudioMonitor
 import com.luckyzyx.luckytool.hook.hookers.HookBattery
 import com.luckyzyx.luckytool.hook.hookers.HookBeaconLink
+import com.luckyzyx.luckytool.hook.hookers.HookBluetooth
 import com.luckyzyx.luckytool.hook.hookers.HookBrowser
 import com.luckyzyx.luckytool.hook.hookers.HookCalendar
 import com.luckyzyx.luckytool.hook.hookers.HookCamera
@@ -313,6 +314,9 @@ class MainHook : YukiHookXposedModule {
 
         //NFC服务
         loadApp("com.android.nfc", HookNfc)
+
+        //蓝牙
+        loadApp("com.android.bluetooth", HookBluetooth)
 
         //互传
         loadApp("com.coloros.oshare", HookOShare)

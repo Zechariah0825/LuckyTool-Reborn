@@ -1650,4 +1650,36 @@
     <string name="metis_rule_heytap_http_summary">Redirect cards that point to com.heytap.browser with a valid http(s) link</string>
     <string name="metis_rule_browser_card">Other browser http(s) cards (experimental)</string>
     <string name="metis_rule_browser_card_summary">Redirect cards that point to another browser with a valid http(s) link. Experimental: cards that need their own app to handle the link may break</string>
+    <!--Bluetooth Low Game Latency (OplusBluetoothPage / BluetoothLowLatencyPage)-->
+    <string name="bluetooth_low_latency_category">Low-latency gaming audio</string>
+    <string name="bluetooth_low_latency_mode">Low-latency whitelist mode</string>
+    <string name="bluetooth_low_latency_mode_custom">Custom whitelist</string>
+    <string name="bluetooth_low_latency_mode_all_apps">All apps</string>
+    <string name="bluetooth_low_latency_mode_tips">Applies live without restarting Bluetooth. Requires low-latency earbuds and Low Game Latency enabled in Game Space.</string>
+    <string name="bluetooth_low_latency_whitelist">Bluetooth low-latency whitelist</string>
+    <string name="bluetooth_low_latency_summary_counts">Custom +%1$d / -%2$d</string>
+    <string name="bluetooth_low_latency_summary_all_apps">All apps enabled (excluded: %1$d)</string>
+    <string name="bluetooth_low_latency_summary_default_rules">Using ROM defaults (tap to customize)</string>
+    <string name="bluetooth_low_latency_info_title">Usage &amp; live sync</string>
+    <string name="bluetooth_low_latency_info_summary">Changes sync immediately to com.android.bluetooth while preserving ROM OTA/RUS updates. Use top-bar restart only if hooks were just enabled.</string>
+    <string name="bluetooth_low_latency_search_hint">Search apps or packages</string>
+    <string name="bluetooth_low_latency_action_reset">Reset customizations</string>
+    <string name="bluetooth_low_latency_all_apps_banner_title">All-apps mode active</string>
+    <string name="bluetooth_low_latency_all_apps_banner_summary">All apps are allowed by default. Toggle off any app below to exclude it (excluded: %1$d).</string>
+    <string name="bluetooth_low_latency_default_mode_banner_summary">Mode is set to Default. Customizations will take effect once you switch to Custom whitelist or All apps.</string>
+    <string name="bluetooth_low_latency_dual_mode_stats">Active %1$d · User +%2$d · Excluded %3$d</string>
+    <string name="bluetooth_low_latency_filter_games_only">Games only</string>
+    <string name="bluetooth_low_latency_filter_user_added">User-added</string>
+    <string name="bluetooth_low_latency_filter_built_in">Built-in</string>
+    <string name="bluetooth_low_latency_filter_excluded">Excluded</string>
+    <string name="bluetooth_low_latency_filter_installed">Installed only</string>
+    <string name="bluetooth_low_latency_badge_user_added">User</string>
+    <string name="bluetooth_low_latency_badge_built_in">Built-in</string>
+    <string name="bluetooth_low_latency_badge_excluded">Excluded</string>
+    <string name="bluetooth_low_latency_badge_uninstalled">Not installed</string>
+    <string name="bluetooth_low_latency_badge_game">Game</string>
+    <string name="bluetooth_low_latency_reset_title">Reset customizations?</string>
+    <string name="bluetooth_low_latency_reset_message">This clears all custom additions and exclusions and restores ROM defaults.</string>
+    <string name="bluetooth_low_latency_toast_reset">Customizations reset</string>
+    <string name="bluetooth_low_latency_toast_nothing_to_reset">No custom rules to reset</string>
 </resources>
