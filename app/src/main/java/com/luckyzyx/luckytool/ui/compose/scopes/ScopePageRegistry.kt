@@ -96,6 +96,7 @@ import com.luckyzyx.luckytool.ui.compose.special.DonatePage
 import com.luckyzyx.luckytool.ui.compose.special.ExtraDimPage
 import com.luckyzyx.luckytool.ui.compose.special.ExtractOTAPage
 import com.luckyzyx.luckytool.ui.compose.special.ForceFpsPage
+import com.luckyzyx.luckytool.ui.compose.special.GameGraphicsWhitelistPage
 import com.luckyzyx.luckytool.ui.compose.special.HideAppIntentPage
 import com.luckyzyx.luckytool.ui.compose.special.MemcConfigPage
 import com.luckyzyx.luckytool.ui.compose.special.MultiAppPage
@@ -515,6 +516,7 @@ object ScopePageRegistry {
         "miscellaneous" to R.string.Miscellaneous,
         // 排序页不是功能树 root，登记标题只为顶栏兜底标题（经 page() 进入时用入口行标题）
         "statusbar_icon_order" to R.string.statusbar_icon_order,
+        "game_graphics_whitelist" to R.string.game_graphics_whitelist,
     )
 
     /** DSL page(target=...) 的驼峰 target 串 → pageKey：target 沿用历史 nav 参数名（如 statusBarClock），这里翻成页面注册键（如 statusbar_clock） */
@@ -597,6 +599,7 @@ object ScopePageRegistry {
         "systemQuickEntry" to "quick_entry",
         // 极暗模式页没有历史驼峰 target 名：入口行 target 直接用 pageKey，自映射让跳转与搜索索引都能解析
         "extra_dim" to "extra_dim",
+        "game_graphics_whitelist" to "game_graphics_whitelist",
     )
 
     init {
@@ -674,6 +677,7 @@ object ScopePageRegistry {
         register(DonatePage.spec)
         register(ExtractOTAPage.spec)
         register(ForceFpsPage.spec)
+        register(GameGraphicsWhitelistPage.spec)
         register(ExtraDimPage.spec)
         register(QuickEntryPage.spec)
         register(DarkModePage.spec)

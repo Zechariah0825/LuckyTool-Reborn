@@ -17,6 +17,7 @@ lsparanoid {
 android {
     namespace = gropify.project.groupName
     compileSdk = gropify.project.android.compileSdk
+    ndkVersion = "28.2.13676358"
 
     defaultConfig {
         applicationId = "io.github.zechariah0825.luckytoolreborn"
@@ -27,6 +28,17 @@ android {
         versionCode = getVersionCode()
         versionName = providers.gradleProperty("rebornVersionName").orElse("1.3.5_reborn.12").get()
         ndk.abiFilters.addAll(arrayOf("arm64-v8a"/*, "armeabi-v7a", "x86", "x86_64"*/))
+        externalNativeBuild {
+            cmake {
+                arguments("-DANDROID_STL=none")
+            }
+        }
+    }
+    externalNativeBuild {
+        cmake {
+            path = file("src/main/cpp/CMakeLists.txt")
+            version = "3.22.1"
+        }
     }
     // A clean checkout can build debug APKs without private upstream signing files.
     // Release signing is opt-in; never publish private keys or passwords.

@@ -10,6 +10,7 @@ import com.luckyzyx.luckytool.hook.scopes.games.EnableDeveloperPage
 import com.luckyzyx.luckytool.hook.scopes.games.EnableGameRunInBackground
 import com.luckyzyx.luckytool.hook.scopes.games.EnableSupportCompetitionMode
 import com.luckyzyx.luckytool.hook.scopes.games.EnableXModeFeature
+import com.luckyzyx.luckytool.hook.scopes.games.HookGameGraphicsWhitelist
 import com.luckyzyx.luckytool.hook.scopes.games.RemoveGameAssistantTemperatureDetection
 import com.luckyzyx.luckytool.hook.scopes.games.RemoveRootCheck
 import com.luckyzyx.luckytool.hook.scopes.games.RemoveSomeVipLimit
@@ -28,13 +29,13 @@ object HookOplusGames : YukiBaseHooker() {
         val osCode = getOSVersionCode
 
         val appVer = preferences(ModulePrefs).getAppVerInfo(packageName)
-        //非ColorOS官方安装器直接返回
-        if (appVer?.versionCommit == "0") return
         val isNew = (appVer?.versionName?.substringBefore(".")?.toIntOrNull() ?: 10) >= 10
 
         loadHooker(HookGlobalFeatureConfig)
+        loadHooker(HookGameGraphicsWhitelist)
 
         DexkitUtils.create(appInfo.sourceDir) { dexKitBridge ->
+            loadHooker(HookGameGraphicsWhitelist.LegacySrExportGateHook(dexKitBridge))
             //HookCloudConditionFeature
             if (!isNew) loadHooker(CloudConditionFeature(appVer, dexKitBridge))
             //游戏滤镜-->Root检测
